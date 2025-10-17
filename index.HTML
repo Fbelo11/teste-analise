@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Análise de Base - Contencioso</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .table-responsive {
+            display: block;
+            width: 100%;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+        .status-dot {
+            height: 12px;
+            width: 12px;
+            border-radius: 50%;
+            display: inline-block;
+            cursor: pointer;
+            transition: all 0.2s ease-in-out;
+        }
+        .status-dot:hover {
+            transform: scale(1.25);
+        }
+        .bg-green-500 { background-color: #22c55e; }
+        .bg-gray-300 { background-color: #d1d5db; }
+        .bg-red-500 { background-color: #ef4444; }
+
+        /* Estilos para notificações (Toast) */
+        #toastContainer {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 1050; /* Aumentado para ficar sobre o overlay do modal */
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .toast {
+            padding: 12px 20px;
+            border-radius: 8px;
+            color: white;
+            font-weight: 500;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            transform: translateX(calc(100% + 20px));
+            transition: transform 0.5s ease-in-out;
+            opacity: 0;
+        }
+        .toast.show {
+            transform: translateX(0);
+            opacity: 1;
+        }
+        .toast.success { background-color: #22c55e; }
+        .toast.error { background-color: #ef4444; }
+        .toast.info { background-color: #3b82f6; }
+
+        /* Estilos para ordenação da tabela */
+        .sortable {
+            cursor: pointer;
+            position: relative;
+            user-select: none;
+        }
+        .sortable:hover {
+            background-color: #f9fafb;
+        }
+        .sort-indicator {
+            display: inline-block;
+            width: 1em;
+            height: 1em;
+            text-align: right;
+            position: absolute;
+            right: 8px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #9ca3af;
+        }
+        .sortable.asc .sort-indicator { color: #1f2937; }
+        .sortable.desc .sort-indicator { color: #1f2937; }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <div id="toastContainer"></div>
+    
+    <!-- Modal de Exclusão -->
+    <div id="deleteModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full hidden z-50 flex items-center justify-center">
+        <div class="relative mx-auto p-5 border w-full max-w-sm shadow-lg rounded-md bg-white">
+            <div class="mt-3 text-center">
+                <h3 class="text-lg leading-6 font-medium text-gray-900">Confirmar Exclusão</h3>
+                <div class="mt-2 px-7 py-3">
+                    <p class="text-sm text-gray-500">Digite a senha para excluir esta tarefa permanentemente.</p>
+                    <input type="password" id="passwordInput" class="mt-4 w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-red-500 focus:border-red-500" placeholder="Senha">
+                </div>
+                <div class="flex flex-col sm:flex-row-reverse gap-2 px-4 py-3">
+                    <button id="confirmDeleteButton" class="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-red-600 text-base font-medium text-white hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 sm:w-auto sm:text-sm">
+                        Confirmar
+                    </button>
+                    <button id="cancelDeleteButton" class="w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 sm:mt-0 sm:w-auto sm:text-sm">
+                        Cancelar
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Modal de Estatísticas -->
+    <div id="statsModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full hidden z-50 flex items-center justify-center">
+        <div class="relative mx-auto p-5 border w-full max-w-lg shadow-lg rounded-md bg-white">
+            <div class="flex justify-between items-center pb-3">
+                 <h3 class="text-xl leading-6 font-medium text-gray-900">Estatísticas e Análises</h3>
+                 <button id="closeStatsModal" class="text-gray-400 hover:text-gray-600">
+                     <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                 </button>
+            </div>
+            <div id="statsContent" class="mt-2 space-y-4 max-h-[70vh] overflow-y-auto pr-2">
+                <!-- Conteúdo das estatísticas será inserido aqui -->
+            </div>
+        </div>
+    </div>
+
+
+    <div class="container mx-auto p-4 md:p-8">
+        <header class="mb-8 text-center">
+            <h1 class="text-3xl md:text-4xl font-bold text-gray-900">Análise de Base - Contencioso</h1>
+            <p class="text-gray-600 mt-2">Visualize e gerencie suas tarefas de forma eficiente.</p>
+        </header>
+
+        <div class="bg-white rounded-lg shadow-md p-6">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                <input type="text" id="searchInput" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Pesquisar por cliente, número do processo ou CNJ...">
+                <select id="clientFilter" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                    <option value="">Filtrar por Cliente</option>
+                    <!-- Options will be populated by JS -->
+                </select>
+                <div class="md:col-span-2 flex flex-col sm:flex-row items-center justify-end gap-4">
+                    <input type="file" id="fileInput" class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer" accept=".xlsx, .xls, .csv">
+                    <div class="flex gap-2 w-full sm:w-auto">
+                        <button id="statsButton" class="w-full sm:w-auto px-4 py-2 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 transition-colors whitespace-nowrap">Estatísticas</button>
+                        <button id="exportButton" class="w-full sm:w-auto px-4 py-2 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700 transition-colors whitespace-nowrap">Exportar Excel</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table class="w-full text-sm text-left text-gray-600">
+                    <thead class="text-xs text-gray-700 uppercase bg-gray-50">
+                        <tr>
+                            <th scope="col" class="px-6 py-3 sortable" data-sort="Número PS">Número PS<span class="sort-indicator"></span></th>
+                            <th scope="col" class="px-6 py-3 sortable" data-sort="Número CNJ">Número CNJ<span class="sort-indicator"></span></th>
+                            <th scope="col" class="px-6 py-3 sortable" data-sort="Cliente">Cliente<span class="sort-indicator"></span></th>
+                            <th scope="col" class="px-6 py-3 sortable" data-sort="Data da Análise">Data da Análise<span class="sort-indicator"></span></th>
+                            <th scope="col" class="px-6 py-3 text-center">Apto para Acordo?</th>
+                            <th scope="col" class="px-6 py-3 text-center">Relatório no GED?</th>
+                            <th scope="col" class="px-6 py-3 text-center">Enviado para Cia?</th>
+                            <th scope="col" class="px-6 py-3 text-center">Alçada Autorizada?</th>
+                            <th scope="col" class="px-6 py-3 text-center">Encaminhado ao Núcleo?</th>
+                            <th scope="col" class="px-6 py-3 text-center">Excluir</th>
+                        </tr>
+                    </thead>
+                    <tbody id="taskTableBody">
+                        <!-- As linhas da tabela serão inseridas aqui via JavaScript -->
+                    </tbody>
+                </table>
+            </div>
+             <div id="noResults" class="text-center py-8 text-gray-500 hidden">
+                <p>Nenhum resultado encontrado.</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const rawData = `Número PS,Número CNJ,Cliente,APTO PARA ACORDO?,RELATÓRIO NO GED?,ENVIADO PARA A CIA?,ALÇADA AUTORIZADA?,ENCAMINHADO AO NÚCLEO?
+2409.95028-18,5017328-16.2021.8.08.0035,ALLIANZ SEGUROS S/A,SIM,SIM,,
+2209.45541-03,5005732-62.2022.8.08.0047,CAIXA CONSÓRCIOS S.A. - ADMINISTRADORA DE CONSÓRCIOS,,,,
+2305.58617-17,8051299-56.2023.8.05.0001,PORTO SEGURO COMPANHIA DE SEGUROS GERAIS,,,,
+1510.61720-08,0002612-49.2015.8.08.0045,SUL AMÉRICA SEGUROS DE PESSOAS E PREVIDÊNCIA S.A.,,,,
+2508.38917-03,5003994-02.2025.4.02.5005,CAIXA VIDA E PREVIDÊNCIA S.A.,,,,
+2508.38275-03,5003988-92.2025.4.02.5005,CAIXA SEGURADORA S.A.,,,,
+2508.38276-03,5003993-17.2025.4.02.5005,CAIXA VIDA E PREVIDÊNCIA S.A.,,,,
+2508.38918-03,5004006-16.2025.4.02.5005,CAIXA VIDA E PREVIDÊNCIA S.A.,,,,
+2509.39449-03,5026761-46.2025.4.02.5001,CAIXA VIDA E PREVIDÊNCIA S.A.,,,,
+2311.73621-18,5024994-33.2023.8.08.0024,ALLIANZ SEGUROS S/A,,,,
+2310.71944-03,5041802-24.2023.4.02.5001,CAIXA SEGURADORA S.A.,,,,
+2508.38109-17,0152411-39.2025.8.05.0001,PORTO SEGURO COMPANHIA DE SEGUROS GERAIS,,,,`;
+        const storageKey = 'taskManagerData';
+
+        // --- Variáveis Globais ---
+        let tasks = [];
+        let sortColumn = 'Número PS';
+        let sortDirection = 'asc';
+        let taskToDeletePs = null;
+
+        // --- Seletores de Elementos do DOM ---
+        const tableBody = document.getElementById('taskTableBody');
+        const searchInput = document.getElementById('searchInput');
+        const clientFilter = document.getElementById('clientFilter');
+        const fileInput = document.getElementById('fileInput');
+        const exportButton = document.getElementById('exportButton');
+        const statsButton = document.getElementById('statsButton');
+        const noResults = document.getElementById('noResults');
+        const sortableHeaders = document.querySelectorAll('.sortable');
+        const deleteModal = document.getElementById('deleteModal');
+        const passwordInput = document.getElementById('passwordInput');
+        const confirmDeleteButton = document.getElementById('confirmDeleteButton');
+        const cancelDeleteButton = document.getElementById('cancelDeleteButton');
+        const statsModal = document.getElementById('statsModal');
+        const statsContent = document.getElementById('statsContent');
+        const closeStatsModal = document.getElementById('closeStatsModal');
+
+
+        // --- Funções Principais ---
+
+        function showToast(message, type = 'success') {
+            const toastContainer = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            toast.textContent = message;
+            toastContainer.appendChild(toast);
+            
+            setTimeout(() => toast.classList.add('show'), 100);
+            setTimeout(() => {
+                toast.classList.remove('show');
+                setTimeout(() => toast.remove(), 500);
+            }, 3000);
+        }
+
+        function parseData(data) {
+            const lines = data.trim().split('\n');
+            const headers = lines[0].split(',').map(h => h.trim());
+            return lines.slice(1).map(line => {
+                const values = line.split(',');
+                const obj = {};
+                headers.forEach((header, index) => {
+                    const value = (values[index] || '').trim().toUpperCase();
+                    if (header === 'APTO PARA ACORDO?') {
+                        if (value === 'SIM') obj[header] = 'SIM';
+                        else if (value === 'NAO' || value === 'NÃO') obj[header] = 'NAO';
+                        else obj[header] = 'PENDENTE';
+                    } else if (index >= 4 && headers.includes(header)) { 
+                        obj[header] = value === 'SIM';
+                    } else { 
+                        obj[header] = (values[index] || '').trim();
+                    }
+                });
+                obj['Data da Análise'] = '';
+                return obj;
+            });
+        }
+        
+        function saveTasks() {
+            try {
+                localStorage.setItem(storageKey, JSON.stringify(tasks));
+            } catch (e) {
+                console.error("Erro ao salvar dados:", e);
+                showToast("Não foi possível salvar os dados.", 'error');
+            }
+        }
+
+        function loadTasks() {
+            const savedData = localStorage.getItem(storageKey);
+            if (savedData) {
+                try {
+                    return JSON.parse(savedData);
+                } catch(e) {
+                    console.error("Erro ao carregar dados do localStorage:", e);
+                    localStorage.removeItem(storageKey);
+                    showToast('Dados salvos estavam corrompidos e foram resetados.', 'error');
+                }
+            }
+            const initialTasks = parseData(rawData);
+            initialTasks.forEach(task => {
+                if (task['APTO PARA ACORDO?'] === 'SIM' && !task['Data da Análise']) {
+                     task['Data da Análise'] = new Date().toLocaleDateString('pt-BR');
+                }
+            });
+            tasks = initialTasks;
+            saveTasks();
+            return tasks;
+        }
+
+        function toggleStatus(event) {
+            const dot = event.target;
+            const ps = dot.dataset.ps;
+            const header = dot.dataset.header;
+            const task = tasks.find(t => t['Número PS'] === ps);
+
+            if (!task) return;
+
+            if (header === 'APTO PARA ACORDO?') {
+                const currentStatus = task[header];
+                let nextStatus;
+                if (currentStatus === 'PENDENTE') nextStatus = 'SIM';
+                else if (currentStatus === 'SIM') nextStatus = 'NAO';
+                else nextStatus = 'PENDENTE'; // currentStatus is 'NAO'
+                task[header] = nextStatus;
+
+                if (nextStatus === 'PENDENTE') {
+                    task['Data da Análise'] = '';
+                } else {
+                    task['Data da Análise'] = new Date().toLocaleDateString('pt-BR');
+                }
+
+            } else {
+                if (task['APTO PARA ACORDO?'] === 'NAO') {
+                    showToast('Ação bloqueada. Altere o status de "Apto para Acordo?" primeiro.', 'info');
+                    return;
+                }
+                task[header] = !task[header];
+            }
+            
+            saveTasks();
+            updateDisplay();
+        }
+
+        function handleDeleteClick(ps) {
+            taskToDeletePs = ps;
+            passwordInput.value = '';
+            deleteModal.classList.remove('hidden');
+            passwordInput.focus();
+        }
+
+        function confirmDelete() {
+            if (passwordInput.value === 'Fluzao@2023') {
+                tasks = tasks.filter(t => t['Número PS'] !== taskToDeletePs);
+                saveTasks();
+                updateDisplay();
+                deleteModal.classList.add('hidden');
+                showToast('Tarefa excluída com sucesso!', 'success');
+            } else {
+                showToast('Senha incorreta!', 'error');
+                passwordInput.focus();
+            }
+        }
+
+        function showStatsModal() {
+            const totalTasks = tasks.length;
+            const aptoSim = tasks.filter(t => t['APTO PARA ACORDO?'] === 'SIM').length;
+            const aptoNao = tasks.filter(t => t['APTO PARA ACORDO?'] === 'NAO').length;
+            const aptoPendente = totalTasks - aptoSim - aptoNao;
+
+            const relatorioGed = tasks.filter(t => t['RELATÓRIO NO GED?']).length;
+            const enviadoCia = tasks.filter(t => t['ENVIADO PARA A CIA?']).length;
+            const alcadaAutorizada = tasks.filter(t => t['ALÇADA AUTORIZADA?']).length;
+            const encaminhadoNucleo = tasks.filter(t => t['ENCAMINHADO AO NÚCLEO?']).length;
+
+            const clientCounts = tasks.reduce((acc, task) => {
+                acc[task.Cliente] = (acc[task.Cliente] || 0) + 1;
+                return acc;
+            }, {});
+            
+            const sortedClients = Object.entries(clientCounts).sort(([,a],[,b]) => b-a);
+
+            let clientHtml = '<ul class="divide-y divide-gray-200">';
+            sortedClients.forEach(([client, count]) => {
+                clientHtml += `<li class="py-2 flex justify-between items-center"><span class="text-gray-600">${client}</span><span class="font-semibold text-gray-800">${count}</span></li>`;
+            });
+            clientHtml += '</ul>';
+
+            statsContent.innerHTML = `
+                <div class="p-4 bg-gray-50 rounded-lg">
+                    <h4 class="font-semibold text-gray-800 mb-2">Resumo Geral</h4>
+                    <p class="flex justify-between"><span>Total de Tarefas:</span> <strong>${totalTasks}</strong></p>
+                </div>
+                <div class="p-4 bg-gray-50 rounded-lg">
+                     <h4 class="font-semibold text-gray-800 mb-2">Status de Acordo</h4>
+                     <p class="flex justify-between"><span>Aptos (Sim):</span> <strong class="text-green-600">${aptoSim}</strong></p>
+                     <p class="flex justify-between"><span>Não Aptos (Não):</span> <strong class="text-red-600">${aptoNao}</strong></p>
+                     <p class="flex justify-between"><span>Pendentes:</span> <strong class="text-gray-600">${aptoPendente}</strong></p>
+                </div>
+                 <div class="p-4 bg-gray-50 rounded-lg">
+                     <h4 class="font-semibold text-gray-800 mb-2">Progresso das Etapas</h4>
+                     <p class="flex justify-between"><span>Relatório no GED:</span> <strong>${relatorioGed}</strong></p>
+                     <p class="flex justify-between"><span>Enviado para Cia:</span> <strong>${enviadoCia}</strong></p>
+                     <p class="flex justify-between"><span>Alçada Autorizada:</span> <strong>${alcadaAutorizada}</strong></p>
+                     <p class="flex justify-between"><span>Encaminhado ao Núcleo:</span> <strong>${encaminhadoNucleo}</strong></p>
+                </div>
+                <div class="p-4 bg-gray-50 rounded-lg">
+                     <h4 class="font-semibold text-gray-800 mb-2">Tarefas por Cliente</h4>
+                     ${clientHtml}
+                </div>
+            `;
+            statsModal.classList.remove('hidden');
+        }
+
+        function handleFileImport(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const sheetName = workbook.SheetNames[0];
+                    const worksheet = workbook.Sheets[sheetName];
+                    const importedData = XLSX.utils.sheet_to_json(worksheet);
+
+                    const existingPsNumbers = new Set(tasks.map(t => t['Número PS']));
+                    let newTasksAdded = 0;
+
+                    importedData.forEach(row => {
+                        const numeroPS = row['Número PS'] || row['numero ps'] || row['numerops'];
+                        if (numeroPS && !existingPsNumbers.has(String(numeroPS))) {
+                            const aptoStatusValue = (row['APTO PARA ACORDO?'] || '').toString().trim().toUpperCase();
+                            let aptoStatus = 'PENDENTE';
+                            if (aptoStatusValue === 'SIM') aptoStatus = 'SIM';
+                            else if (aptoStatusValue === 'NAO' || aptoStatusValue === 'NÃO') aptoStatus = 'NAO';
+
+                            const newTask = {
+                                'Número PS': String(numeroPS),
+                                'Número CNJ': String(row['Número CNJ'] || row['numero cnj'] || row['numerocnj'] || ''),
+                                'Cliente': String(row['Cliente'] || row['cliente'] || ''),
+                                'Data da Análise': '',
+                                'APTO PARA ACORDO?': aptoStatus,
+                                'RELATÓRIO NO GED?': (row['RELATÓRIO NO GED?'] || '').toString().trim().toUpperCase() === 'SIM',
+                                'ENVIADO PARA A CIA?': (row['ENVIADO PARA A CIA?'] || '').toString().trim().toUpperCase() === 'SIM',
+                                'ALÇADA AUTORIZADA?': (row['ALÇADA AUTORIZADA?'] || '').toString().trim().toUpperCase() === 'SIM',
+                                'ENCAMINHADO AO NÚCLEO?': (row['ENCAMINHADO AO NÚCLEO?'] || '').toString().trim().toUpperCase() === 'SIM',
+                            };
+                            if (newTask['APTO PARA ACORDO?'] === 'SIM') {
+                                newTask['Data da Análise'] = new Date().toLocaleDateString('pt-BR');
+                            }
+                            tasks.push(newTask);
+                            newTasksAdded++;
+                        }
+                    });
+
+                    if (newTasksAdded > 0) {
+                        saveTasks();
+                        populateClientFilter(); // Repopular filtro de clientes
+                        updateDisplay();
+                        showToast(`${newTasksAdded} nova(s) tarefa(s) adicionada(s)!`, 'success');
+                    } else {
+                        showToast("Nenhuma tarefa nova foi adicionada (já existentes).", 'info');
+                    }
+                } catch(error) {
+                    console.error("Erro ao importar arquivo:", error);
+                    showToast("Formato de arquivo inválido ou corrompido.", "error");
+                } finally {
+                    fileInput.value = '';
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function exportToExcel() {
+            const dataToExport = getFilteredAndSortedTasks();
+            if (dataToExport.length === 0) {
+                showToast("Não há dados para exportar.", 'info');
+                return;
+            }
+            try {
+                const worksheet = XLSX.utils.json_to_sheet(dataToExport);
+                const workbook = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(workbook, worksheet, "Tarefas");
+                XLSX.writeFile(workbook, "tarefas_acordo.xlsx");
+                showToast("Dados exportados com sucesso!", "success");
+            } catch (error) {
+                console.error("Erro ao exportar para Excel:", error);
+                showToast("Ocorreu um erro ao exportar os dados.", "error");
+            }
+        }
+
+        function renderTable(data) {
+            tableBody.innerHTML = '';
+            noResults.classList.toggle('hidden', data.length > 0);
+
+            const statusHeaders = ['APTO PARA ACORDO?', 'RELATÓRIO NO GED?', 'ENVIADO PARA A CIA?', 'ALÇADA AUTORIZADA?', 'ENCAMINHADO AO NÚCLEO?'];
+
+            data.forEach(task => {
+                const row = document.createElement('tr');
+                row.className = 'bg-white border-b hover:bg-gray-50';
+                row.innerHTML = `
+                    <td class="px-6 py-4 font-medium text-gray-900 whitespace-nowrap">${task['Número PS']}</td>
+                    <td class="px-6 py-4">${task['Número CNJ']}</td>
+                    <td class="px-6 py-4">${task['Cliente']}</td>
+                    <td class="px-6 py-4">${task['Data da Análise'] || ''}</td>
+                `;
+                
+                const isRejected = task['APTO PARA ACORDO?'] === 'NAO';
+
+                statusHeaders.forEach(header => {
+                    const td = document.createElement('td');
+                    td.className = 'px-6 py-4 text-center';
+                    const dot = document.createElement('span');
+                    
+                    let dotColorClass = '';
+                    if (header === 'APTO PARA ACORDO?') {
+                        const status = task[header];
+                        if (status === 'SIM') dotColorClass = 'bg-green-500';
+                        else if (status === 'NAO') dotColorClass = 'bg-red-500';
+                        else dotColorClass = 'bg-gray-300';
+                    } else {
+                        dotColorClass = isRejected ? 'bg-red-500' : (task[header] ? 'bg-green-500' : 'bg-gray-300');
+                    }
+                    
+                    dot.className = `status-dot ${dotColorClass}`;
+                    dot.dataset.ps = task['Número PS'];
+                    dot.dataset.header = header;
+                    dot.addEventListener('click', toggleStatus);
+                    td.appendChild(dot);
+                    row.appendChild(td);
+                });
+
+                const deleteTd = document.createElement('td');
+                deleteTd.className = 'px-6 py-4 text-center';
+                const deleteButton = document.createElement('button');
+                deleteButton.className = 'text-red-600 hover:text-red-800 transition-colors';
+                deleteButton.title = 'Excluir Tarefa';
+                deleteButton.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>`;
+                deleteButton.addEventListener('click', () => handleDeleteClick(task['Número PS']));
+                deleteTd.appendChild(deleteButton);
+                row.appendChild(deleteTd);
+
+                tableBody.appendChild(row);
+            });
+        }
+        
+        function populateClientFilter() {
+            const clients = [...new Set(tasks.map(task => task['Cliente']))].sort();
+            clientFilter.innerHTML = '<option value="">Filtrar por Cliente</option>';
+            clients.forEach(client => {
+                if(client) {
+                    const option = document.createElement('option');
+                    option.value = client;
+                    option.textContent = client;
+                    clientFilter.appendChild(option);
+                }
+            });
+        }
+        
+        function getFilteredAndSortedTasks() {
+            const searchTerm = searchInput.value.toLowerCase();
+            const selectedClient = clientFilter.value;
+            
+            let filteredTasks = tasks.filter(task => {
+                const matchesClient = !selectedClient || task['Cliente'] === selectedClient;
+                const matchesSearch = Object.values(task).some(value => String(value).toLowerCase().includes(searchTerm));
+                return matchesClient && matchesSearch;
+            });
+
+            if (sortColumn) {
+                filteredTasks.sort((a, b) => {
+                    const valA = a[sortColumn] || '';
+                    const valB = b[sortColumn] || '';
+
+                    if (sortColumn === 'Data da Análise' && valA && valB) {
+                        const dateA = valA.split('/').reverse().join('-');
+                        const dateB = valB.split('/').reverse().join('-');
+                        return sortDirection === 'asc' ? dateA.localeCompare(dateB) : dateB.localeCompare(dateA);
+                    }
+
+                    const comparison = valA.toString().localeCompare(valB.toString(), 'pt-BR', { numeric: true });
+                    return sortDirection === 'asc' ? comparison : -comparison;
+                });
+            }
+            return filteredTasks;
+        }
+
+        function updateSortIndicators() {
+            sortableHeaders.forEach(header => {
+                const key = header.dataset.sort;
+                const indicator = header.querySelector('.sort-indicator');
+                header.classList.remove('asc', 'desc');
+                indicator.textContent = '';
+                if (key === sortColumn) {
+                    header.classList.add(sortDirection);
+                    indicator.textContent = sortDirection === 'asc' ? '▲' : '▼';
+                }
+            });
+        }
+
+        function handleSort(event) {
+            const newSortColumn = event.currentTarget.dataset.sort;
+            if (sortColumn === newSortColumn) {
+                sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+            } else {
+                sortColumn = newSortColumn;
+                sortDirection = 'asc';
+            }
+            updateDisplay();
+        }
+
+        function updateDisplay() {
+            const filteredAndSortedTasks = getFilteredAndSortedTasks();
+            renderTable(filteredAndSortedTasks);
+            updateSortIndicators();
+        }
+
+        function initialize() {
+            tasks = loadTasks();
+            populateClientFilter();
+
+            // Event Listeners
+            searchInput.addEventListener('input', updateDisplay);
+            clientFilter.addEventListener('change', updateDisplay);
+            fileInput.addEventListener('change', handleFileImport);
+            exportButton.addEventListener('click', exportToExcel);
+            statsButton.addEventListener('click', showStatsModal);
+            sortableHeaders.forEach(header => header.addEventListener('click', handleSort));
+            
+            confirmDeleteButton.addEventListener('click', confirmDelete);
+            cancelDeleteButton.addEventListener('click', () => deleteModal.classList.add('hidden'));
+            passwordInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') confirmDelete();
+            });
+
+            closeStatsModal.addEventListener('click', () => statsModal.classList.add('hidden'));
+
+            updateDisplay();
+        }
+        
+        document.addEventListener('DOMContentLoaded', initialize);
+    </script>
+</body>
+</html>
+
